@@ -30,7 +30,7 @@ class HistoryController extends Controller
     public function show(Transaksi $transaksi)
     {
         return response()->json([
-            'transaksi' => $transaksi->load(['detail_transaksis', 'diskon_transaksis']),
+            'transaksi' => $transaksi->load(['details', 'diskons', 'user']),
         ]);
     }
 }

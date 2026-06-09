@@ -126,7 +126,7 @@ const formatDate = (v) => new Date(v).toLocaleString('id-ID', { dateStyle: 'medi
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="item in detailData.detail_transaksis" :key="item.id">
+                                    <tr v-for="item in detailData.details" :key="item.id">
                                         <td>
                                             <div class="prod-name">{{ item.nama }}</div>
                                             <div class="prod-kat text-muted">{{ item.kategori }}</div>
@@ -134,7 +134,7 @@ const formatDate = (v) => new Date(v).toLocaleString('id-ID', { dateStyle: 'medi
                                                 Diskon: -{{ formatCurrency(item.total_diskon) }}
                                             </div>
                                         </td>
-                                        <td>{{ item.jumlah }}</td>
+                                        <td>{{ Number(item.jumlah) }}</td>
                                         <td>{{ formatCurrency(item.harga_jual) }}</td>
                                         <td class="text-right">{{ formatCurrency(item.line_total_setelah_diskon) }}</td>
                                     </tr>
