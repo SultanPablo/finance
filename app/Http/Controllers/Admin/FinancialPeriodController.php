@@ -3,21 +3,22 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\StoreFinancialPeriodRequest;
+use App\Http\Requests\Admin\UpdateFinancialPeriodRequest;
 use App\Models\FinancialPeriod;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Services\FinancialPeriodService;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class FinancialPeriodController extends Controller
 {
+    public function __construct(
+        protected FinancialPeriodService $periodService
+    ) {}
+
     public function index()
     {
-        $periods = FinancialPeriod::with(['incomeStatement', 'cashFlowStatement', 'balanceSheet'])
-            ->latest()
-            ->get()
-            ->map(function ($p) {
-                return array_merge($p->toArray(), ['progress' => $p->progress()]);
-            });
+        $periods = $this->periodService->getAllPeriods();
 
         return Inertia::render('Admin/FinancialPeriods/Index', [
             'periods' => $periods,
@@ -29,21 +30,13 @@ class FinancialPeriodController extends Controller
         return Inertia::render('Admin/FinancialPeriods/Form');
     }
 
-    public function store(Request $request)
+    public function store(StoreFinancialPeriodRequest $request)
     {
-        $request->validate([
-            'period_start' => 'required|date',
-            'period_end'   => 'required|date|after:period_start',
-        ]);
-
-        $this->validateNoOverlap($request->period_start, $request->period_end);
-
-        FinancialPeriod::create([
-            'period_start' => $request->period_start,
-            'period_end'   => $request->period_end,
-            'status'       => 'draft',
-            'created_by'   => auth()->id(),
-        ]);
+        try {
+            $this->periodService->createPeriod($request->validated(), auth()->id());
+        } catch (ValidationException $e) {
+            return redirect()->back()->withErrors($e->errors());
+        }
 
         return redirect()->route('admin.financial-periods.index')
             ->with('success', 'Periode berhasil dibuat.');
@@ -58,21 +51,13 @@ class FinancialPeriodController extends Controller
         ]);
     }
 
-    public function update(Request $request, FinancialPeriod $financialPeriod)
+    public function update(UpdateFinancialPeriodRequest $request, FinancialPeriod $financialPeriod)
     {
-        abort_if($financialPeriod->isFinal(), 403, 'Periode sudah final dan tidak bisa diedit.');
-
-        $request->validate([
-            'period_start' => 'required|date',
-            'period_end'   => 'required|date|after:period_start',
-        ]);
-
-        $this->validateNoOverlap($request->period_start, $request->period_end, $financialPeriod->id);
-
-        $financialPeriod->update([
-            'period_start' => $request->period_start,
-            'period_end'   => $request->period_end,
-        ]);
+        try {
+            $this->periodService->updatePeriod($financialPeriod, $request->validated());
+        } catch (ValidationException $e) {
+            return redirect()->back()->withErrors($e->errors());
+        }
 
         return redirect()->route('admin.financial-periods.index')
             ->with('success', 'Periode berhasil diperbarui.');
@@ -80,47 +65,25 @@ class FinancialPeriodController extends Controller
 
     public function destroy(FinancialPeriod $financialPeriod)
     {
-        abort_if($financialPeriod->isFinal(), 403, 'Periode sudah final dan tidak bisa dihapus.');
-
-        $financialPeriod->delete();
+        try {
+            $this->periodService->deletePeriod($financialPeriod);
+        } catch (ValidationException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
 
         return redirect()->back()->with('success', 'Periode berhasil dihapus.');
     }
 
     public function finalize(FinancialPeriod $financialPeriod)
     {
-        abort_if($financialPeriod->isFinal(), 422, 'Periode sudah final.');
-
-        $progress = $financialPeriod->progress();
-        if (!$progress['income_statement'] || !$progress['cash_flow'] || !$progress['balance_sheet']) {
-            return redirect()->back()->with('error', 'Semua laporan harus diselesaikan sebelum finalisasi.');
+        try {
+            $this->periodService->finalizePeriod($financialPeriod);
+        } catch (ValidationException $e) {
+            $errors = $e->errors();
+            $message = reset($errors)[0] ?? $e->getMessage();
+            return redirect()->back()->with('error', $message);
         }
-
-        $financialPeriod->update([
-            'status'       => 'final',
-            'finalized_at' => now(),
-        ]);
 
         return redirect()->back()->with('success', 'Periode berhasil difinalisasi.');
-    }
-
-    private function validateNoOverlap(string $start, string $end, ?int $excludeId = null): void
-    {
-        $query = FinancialPeriod::where(function ($q) use ($start, $end) {
-            $q->whereBetween('period_start', [$start, $end])
-              ->orWhereBetween('period_end', [$start, $end])
-              ->orWhere(function ($q2) use ($start, $end) {
-                  $q2->where('period_start', '<=', $start)
-                     ->where('period_end', '>=', $end);
-              });
-        });
-
-        if ($excludeId) {
-            $query->where('id', '!=', $excludeId);
-        }
-
-        if ($query->exists()) {
-            abort(422, 'Rentang tanggal tumpang tindih dengan periode yang sudah ada.');
-        }
     }
 }

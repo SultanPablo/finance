@@ -3,75 +3,55 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\FinancialPeriod;
+use App\Http\Requests\Admin\StoreOperatingExpenseRequest;
+use App\Http\Requests\Admin\UpdateOperatingExpenseRequest;
 use App\Models\OperatingExpense;
+use App\Services\OperatingExpenseService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class OperatingExpenseController extends Controller
 {
+    public function __construct(
+        protected OperatingExpenseService $expenseService
+    ) {}
+
     public function index(Request $request)
     {
-        $periods = FinancialPeriod::orderByDesc('period_start')->get();
-        $selectedPeriodId = $request->period_id ?? ($periods->first()?->id);
-        $period = $selectedPeriodId ? FinancialPeriod::find($selectedPeriodId) : null;
-
-        $expenses = $period
-            ? OperatingExpense::where('period_id', $period->id)->orderBy('expense_date')->get()
-            : collect();
-
-        $subtotals = $expenses->groupBy('category')->map(fn($g) => $g->sum('amount'));
-        $total = $expenses->sum('amount');
-
-        return Inertia::render('Admin/OperatingExpenses/Index', [
-            'periods'          => $periods,
-            'selectedPeriodId' => (int) $selectedPeriodId,
-            'period'           => $period,
-            'expenses'         => $expenses,
-            'subtotals'        => $subtotals,
-            'total'            => $total,
-        ]);
+        $data = $this->expenseService->getIndexData($request->period_id ? (int) $request->period_id : null);
+        return Inertia::render('Admin/OperatingExpenses/Index', $data);
     }
 
-    public function store(Request $request)
+    public function store(StoreOperatingExpenseRequest $request)
     {
-        $period = FinancialPeriod::findOrFail($request->period_id);
-        abort_if($period->isFinal(), 403, 'Periode sudah final.');
-
-        $request->validate([
-            'period_id'    => 'required|exists:financial_periods,id',
-            'description'  => 'required|string|max:255',
-            'category'     => 'required|string|max:100',
-            'amount'       => 'required|numeric|min:0',
-            'expense_date' => 'required|date',
-        ]);
-
-        OperatingExpense::create($request->only(['period_id', 'description', 'category', 'amount', 'expense_date']));
+        try {
+            $this->expenseService->store($request->validated());
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
 
         return redirect()->back()->with('success', 'Biaya berhasil ditambahkan.');
     }
 
-    public function update(Request $request, OperatingExpense $operatingExpense)
+    public function update(UpdateOperatingExpenseRequest $request, OperatingExpense $operatingExpense)
     {
-        abort_if($operatingExpense->period->isFinal(), 403, 'Periode sudah final.');
-
-        $request->validate([
-            'description'  => 'required|string|max:255',
-            'category'     => 'required|string|max:100',
-            'amount'       => 'required|numeric|min:0',
-            'expense_date' => 'required|date',
-        ]);
-
-        $operatingExpense->update($request->only(['description', 'category', 'amount', 'expense_date']));
+        try {
+            $this->expenseService->update($operatingExpense, $request->validated());
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
 
         return redirect()->back()->with('success', 'Biaya berhasil diperbarui.');
     }
 
     public function destroy(OperatingExpense $operatingExpense)
     {
-        abort_if($operatingExpense->period->isFinal(), 403, 'Periode sudah final.');
-
-        $operatingExpense->delete();
+        try {
+            $this->expenseService->delete($operatingExpense);
+        } catch (ValidationException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->back()->with('success', 'Biaya berhasil dihapus.');
     }

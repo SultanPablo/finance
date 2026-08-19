@@ -3,73 +3,55 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\FinancialPeriod;
+use App\Http\Requests\Admin\StoreOtherIncomeExpenseRequest;
+use App\Http\Requests\Admin\UpdateOtherIncomeExpenseRequest;
 use App\Models\OtherIncomeExpense;
+use App\Services\OtherIncomeExpenseService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class OtherIncomeExpenseController extends Controller
 {
+    public function __construct(
+        protected OtherIncomeExpenseService $service
+    ) {}
+
     public function index(Request $request)
     {
-        $periods = FinancialPeriod::orderByDesc('period_start')->get();
-        $selectedPeriodId = $request->period_id ?? ($periods->first()?->id);
-        $period = $selectedPeriodId ? FinancialPeriod::find($selectedPeriodId) : null;
-
-        $entries = $period
-            ? OtherIncomeExpense::where('period_id', $period->id)->orderBy('entry_date')->get()
-            : collect();
-
-        return Inertia::render('Admin/OtherIncomeExpenses/Index', [
-            'periods'          => $periods,
-            'selectedPeriodId' => (int) $selectedPeriodId,
-            'period'           => $period,
-            'incomes'          => $entries->where('type', 'income')->values(),
-            'expenses'         => $entries->where('type', 'expense')->values(),
-            'totalIncome'      => $entries->where('type', 'income')->sum('amount'),
-            'totalExpense'     => $entries->where('type', 'expense')->sum('amount'),
-        ]);
+        $data = $this->service->getIndexData($request->period_id ? (int) $request->period_id : null);
+        return Inertia::render('Admin/OtherIncomeExpenses/Index', $data);
     }
 
-    public function store(Request $request)
+    public function store(StoreOtherIncomeExpenseRequest $request)
     {
-        $period = FinancialPeriod::findOrFail($request->period_id);
-        abort_if($period->isFinal(), 403, 'Periode sudah final.');
-
-        $request->validate([
-            'period_id'   => 'required|exists:financial_periods,id',
-            'description' => 'required|string|max:255',
-            'type'        => 'required|in:income,expense',
-            'amount'      => 'required|numeric|min:0',
-            'entry_date'  => 'required|date',
-        ]);
-
-        OtherIncomeExpense::create($request->only(['period_id', 'description', 'type', 'amount', 'entry_date']));
+        try {
+            $this->service->store($request->validated());
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
 
         return redirect()->back()->with('success', 'Entri berhasil ditambahkan.');
     }
 
-    public function update(Request $request, OtherIncomeExpense $otherIncomeExpense)
+    public function update(UpdateOtherIncomeExpenseRequest $request, OtherIncomeExpense $otherIncomeExpense)
     {
-        abort_if($otherIncomeExpense->period->isFinal(), 403, 'Periode sudah final.');
-
-        $request->validate([
-            'description' => 'required|string|max:255',
-            'type'        => 'required|in:income,expense',
-            'amount'      => 'required|numeric|min:0',
-            'entry_date'  => 'required|date',
-        ]);
-
-        $otherIncomeExpense->update($request->only(['description', 'type', 'amount', 'entry_date']));
+        try {
+            $this->service->update($otherIncomeExpense, $request->validated());
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
 
         return redirect()->back()->with('success', 'Entri berhasil diperbarui.');
     }
 
     public function destroy(OtherIncomeExpense $otherIncomeExpense)
     {
-        abort_if($otherIncomeExpense->period->isFinal(), 403, 'Periode sudah final.');
-
-        $otherIncomeExpense->delete();
+        try {
+            $this->service->delete($otherIncomeExpense);
+        } catch (ValidationException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->back()->with('success', 'Entri berhasil dihapus.');
     }
